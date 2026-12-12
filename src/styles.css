@@ -989,7 +989,7 @@ button { font: inherit; }
 
 .fit-viewer { width: min(100%, 660px); margin-inline: auto; padding: 44px 24px 80px; }
 .fit-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.fit-header h1 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 500; }
+.fit-header h2 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 500; }
 .fit-header button { display: flex; align-items: center; gap: 8px; border-color: var(--line); }
 .fit-header button:disabled { opacity: .45; cursor: default; }
 .fit-stack { margin-top: 24px; }
@@ -1023,3 +1023,41 @@ button { font: inherit; }
   }
   .fit-viewer { padding: 24px 18px 80px; }
 }
+
+.wardrobe-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 84px;
+  padding: 12px clamp(18px, 4.5vw, 56px);
+  background: #2e201b;
+  color: #fff3e2;
+  border-bottom: 1px solid #5b4233;
+}
+
+.wardrobe-brand {
+  margin: 0;
+  font: italic 400 clamp(38px, 7vw, 66px)/1 Georgia, "Times New Roman", serif;
+  letter-spacing: -0.085em;
+}
+
+.wardrobe-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #c5a58a;
+  background: #48332a;
+  color: #fff3e2;
+}
+
+.viewer-product-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.viewer-product-actions button { display: inline-flex; align-items: center; gap: 7px; }

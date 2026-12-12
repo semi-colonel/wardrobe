@@ -79,17 +79,19 @@ export function wardrobeImportApi({ env } = {}) {
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
   }
 
-  function savePiece({ name, part, artwork, product, clothesOnly = false }) {
+  function savePiece({ name, part, artwork, product, clothesOnly = false, itemId }) {
     return writeLibrary(async () => {
       const records = await loadImported();
-      const existing = product && records.find((record) => record.product?.sourceUrl === product.sourceUrl);
+      const existing = itemId ? records.find((record) => record.id === itemId) :
+        product && records.find((record) => record.product?.sourceUrl === product.sourceUrl);
+      if (itemId && !existing) throw Object.assign(new Error("Wardrobe item not found."), { status: 404 });
       const id = existing?.id || `import-${randomUUID()}`;
       const assetName = existing ? `${id}-photo-${randomUUID()}.png` : `${id}-garment.png`;
       const file = path.join(libraryAssetDir, assetName);
       const image = `${LIBRARY_ASSET_ROOT}/${assetName}`;
       const record = {
         ...(existing || { id, name, part, tags: [] }), image, thumbnail: image, clothesOnly,
-        ...(product && { product }),
+        ...(product && !itemId && { product }),
       };
       const next = existing ? records.map((entry) => entry.id === id ? record : entry) : [...records, record];
       await writeFile(file, artwork, { flag: "wx" });
@@ -105,16 +107,23 @@ export function wardrobeImportApi({ env } = {}) {
     });
   }
 
-  async function loadProductPreview(link, html) {
+  async function loadProductPreview(link, html, itemId) {
     if (activeProductImports >= 2) {
       throw Object.assign(new Error("Product importer is busy. Try again shortly."), { status: 429 });
     }
     activeProductImports++;
     try {
+      if (itemId !== undefined) {
+        const item = (await loadImported()).find((record) => record.id === itemId);
+        if (!item?.product?.sourceUrl) {
+          throw Object.assign(new Error("This item has no original listing."), { status: 404 });
+        }
+        link = item.product.sourceUrl;
+      }
       const listing = await fetchProductListing(link, html);
       const id = randomUUID();
       if (productPreviews.size >= 64) productPreviews.delete(productPreviews.keys().next().value);
-      productPreviews.set(id, { listing, expires: Date.now() + PREVIEW_TTL });
+      productPreviews.set(id, { listing, itemId, expires: Date.now() + PREVIEW_TTL });
       return {
         id, name: listing.name,
         photos: listing.photos.map((_photo, index) => `/api/import/product-link/${id}/photos/${index}`),
@@ -125,8 +134,9 @@ export function wardrobeImportApi({ env } = {}) {
   }
 
   async function importProduct({ previewId, photo, part, clothesOnly }) {
-    if (!PARTS.has(part) || !Number.isInteger(photo)) throw productUnparsed();
-    const { listing } = getPreview(previewId);
+    if (!Number.isInteger(photo)) throw productUnparsed();
+    const { listing, itemId } = getPreview(previewId);
+    if (!itemId && !PARTS.has(part)) throw productUnparsed();
     const { photos, name, ...product } = listing;
     if (!photos[photo]) throw productUnparsed();
     if (activeProductImports >= 2) {
@@ -135,7 +145,7 @@ export function wardrobeImportApi({ env } = {}) {
     activeProductImports++;
     try {
       const artwork = await fetchProductArtwork(photos[photo]);
-      return await savePiece({ name, part, artwork, product, clothesOnly: clothesOnly === true });
+      return await savePiece({ name, part, artwork, product, clothesOnly: clothesOnly === true, itemId });
     } finally {
       activeProductImports--;
     }
@@ -186,11 +196,11 @@ export function wardrobeImportApi({ env } = {}) {
         }
       }
       if (url.pathname === "/api/import/product-link/preview" && req.method === "POST") {
-        const { link, html } = (await body(req, 12 * 1024 * 1024)) || {};
+        const { link, html, itemId } = (await body(req, 12 * 1024 * 1024)) || {};
         if (html && (typeof html !== "string" || Buffer.byteLength(html) > 6 * 1024 * 1024)) {
           return json(res, 413, { error: "Saved HTML must be under 6 MB." });
         }
-        return json(res, 200, await loadProductPreview(link, html));
+        return json(res, 200, await loadProductPreview(link, html, itemId));
       }
       if (url.pathname === "/api/import/product-link" && req.method === "POST") {
         return json(res, 200, await importProduct((await body(req, 4096)) || {}));

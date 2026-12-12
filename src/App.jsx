@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Plus, Shuffle, Trash, X } from "@phosphor-icons/react";
-import { WardrobeImportFlow } from "./import-flow.jsx";
+import { Check, ImageSquare, Plus, Shuffle, Trash, User, X } from "@phosphor-icons/react";
+import { ChangeListingPhoto, WardrobeImportFlow } from "./import-flow.jsx";
 import { OptimizedImage } from "./OptimizedImage.jsx";
 
 const STORAGE_KEY = "open-wardrobe-edits-v1";
@@ -336,7 +336,7 @@ function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleSta
   );
 }
 
-function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
+function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange, onPhotoChange }) {
   const closeButtonRef = useRef(null);
   const imageRef = useRef(null);
   const samplingCanvasRef = useRef(null);
@@ -346,6 +346,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
   const [palette, setPalette] = useState(item.palette || []);
   const [draft, setDraft] = useState({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])] });
   const [shaking, setShaking] = useState(false);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
 
@@ -409,7 +410,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
         if (sampling) setSampling(null);
         else requestClose();
       }
@@ -556,7 +557,16 @@ function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
                 <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
               ))}
             </dl>
-            <a href={item.product.sourceUrl} target="_blank" rel="noreferrer">View source product</a>
+            <div className="viewer-product-actions">
+              {item.product.sourceUrl && (
+                <>
+                  <button className="secondary-button" type="button" onClick={() => setPhotoPickerOpen(true)}>
+                    <ImageSquare size={17} aria-hidden="true" /> Change photo
+                  </button>
+                  <a href={item.product.sourceUrl} target="_blank" rel="noreferrer">View source product</a>
+                </>
+              )}
+            </div>
           </section>
         )}
 
@@ -573,6 +583,8 @@ function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
           </button>
         </div>
       </div>
+    {photoPickerOpen && <ChangeListingPhoto itemId={item.id} onImported={onPhotoChange}
+      onClose={() => setPhotoPickerOpen(false)} />}
     </aside>
     </div>
     </div>
@@ -599,7 +611,7 @@ function FitViewer({ itemsByType: wardrobeItems, onOpen }) {
   return (
     <section className="fit-viewer" aria-labelledby="fit-title">
       <header className="fit-header">
-        <h1 id="fit-title">Fit Viewer</h1>
+        <h2 id="fit-title">Fit Viewer</h2>
         <button type="button" onClick={() => setFit((previous) => randomFit(itemsByType, previous))} disabled={!canShuffle}>
           <Shuffle aria-hidden="true" size={18} /> Shuffle fit
         </button>
@@ -706,6 +718,10 @@ export function App() {
 
   return (
     <div className={`app-shell${selectedItem ? " has-selection" : ""}`}>
+      <header className="wardrobe-banner">
+        <h1 className="wardrobe-brand">Wardrobe</h1>
+        <span className="wardrobe-avatar" role="img" aria-label="Profile"><User size={23} weight="duotone" aria-hidden="true" /></span>
+      </header>
       <nav className="app-menu" aria-label="Main menu">
         <button type="button" aria-current={view === "wardrobe" ? "page" : undefined}
           onClick={() => chooseView("wardrobe")}>Wardrobe</button>
@@ -764,7 +780,7 @@ export function App() {
         )}
       </main>
 
-      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem}
+      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} onPhotoChange={addImportedItem}
         onClothesOnlyChange={(id, clothesOnly) => setItems((current) => current.map((item) =>
           item.id === id ? { ...item, clothesOnly } : item))} />}
       <WardrobeImportFlow onImported={addImportedItem} />

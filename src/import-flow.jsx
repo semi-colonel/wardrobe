@@ -28,7 +28,7 @@ async function api(path, options) {
   return value;
 }
 
-function ProductLinkImport({ onImported }) {
+function ProductLinkImport({ onImported, itemId }) {
   const [link, setLink] = useState("");
   const [part, setPart] = useState("upperbody");
   const [busy, setBusy] = useState(false);
@@ -39,6 +39,23 @@ function ProductLinkImport({ onImported }) {
   const [unavailable, setUnavailable] = useState([]);
   const [clothesOnly, setClothesOnly] = useState(false);
   const savedPagePanel = useRef(null);
+
+  useEffect(() => {
+    if (!itemId) return;
+    let active = true;
+    setBusy(true);
+    api("/api/import/product-link/preview", {
+      method: "POST",
+      body: JSON.stringify({ itemId }),
+    }).then((result) => {
+      if (active) setPreview(result);
+    }).catch((error) => {
+      if (active) setMessage({ text: error.message, error: true });
+    }).finally(() => {
+      if (active) setBusy(false);
+    });
+    return () => { active = false; };
+  }, [itemId]);
 
   function resetSelection() {
     setPreview(null);
@@ -58,7 +75,7 @@ function ProductLinkImport({ onImported }) {
       const html = savedPage && await savedPage.text();
       setPreview(await api("/api/import/product-link/preview", {
         method: "POST",
-        body: JSON.stringify({ link, html }),
+        body: JSON.stringify({ link, html, itemId }),
       }));
     } catch (error) {
       setMessage({ text: error.message, error: true });
@@ -77,6 +94,7 @@ function ProductLinkImport({ onImported }) {
         body: JSON.stringify({ previewId: preview.id, photo, part, clothesOnly }),
       });
       onImported(item);
+      if (itemId) return;
       resetSelection();
       setLink("");
       setSavedPage(null);
@@ -91,21 +109,27 @@ function ProductLinkImport({ onImported }) {
 
   return (
     <form className="import-product-form" onSubmit={loadPhotos}>
-      <label htmlFor="product-link">Product link</label>
-      <input id="product-link" type="text" inputMode="url" autoComplete="url" maxLength={2048}
-        required value={link} disabled={busy} onChange={(event) => {
-          setLink(event.target.value);
-          setSavedPage(null);
-          resetSelection();
-        }} placeholder="https://store.example/product" />
+      {!itemId && (
+        <>
+          <label htmlFor="product-link">Product link</label>
+          <input id="product-link" type="text" inputMode="url" autoComplete="url" maxLength={2048}
+            required value={link} disabled={busy} onChange={(event) => {
+              setLink(event.target.value);
+              setSavedPage(null);
+              resetSelection();
+            }} placeholder="https://store.example/product" />
+        </>
+      )}
       <div className="import-product-form__actions">
-        <button className="import-button import-button--primary" disabled={busy || !link.trim()}>
+        <button className="import-button import-button--primary" disabled={busy || (!itemId && !link.trim())}>
           {busy && !preview ? "Reading product…" : "Load listing photos"}
         </button>
       </div>
       <details ref={savedPagePanel}>
         <summary>Use a saved retailer page</summary>
-        <p>For Uniqlo, Myntra, Adidas, or Westside, you can attach the saved HTML with the original product link.</p>
+        <p>{itemId
+          ? "Save the original listing as HTML and attach it here if the store blocks the preview."
+          : "For Uniqlo, Myntra, Adidas, or Westside, you can attach the saved HTML with the original product link."}</p>
         <input type="file" accept=".html,.htm,text/html" aria-label="Saved product page"
           key={link} disabled={busy} onChange={(event) => {
             setSavedPage(event.target.files[0] || null);
@@ -133,9 +157,11 @@ function ProductLinkImport({ onImported }) {
             This photo shows only the item, with no person or model
           </label>
           <div className="import-product-form__actions">
-            <select aria-label="Wardrobe category" value={part} onChange={(event) => setPart(event.target.value)}>
-              {PARTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            {!itemId && (
+              <select aria-label="Wardrobe category" value={part} onChange={(event) => setPart(event.target.value)}>
+                {PARTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            )}
             <button type="button" className="import-button import-button--primary"
               disabled={photo === null || unavailable.includes(photo)} onClick={savePhoto}>
               {busy ? "Saving photo…" : "Save chosen photo"}
@@ -146,6 +172,28 @@ function ProductLinkImport({ onImported }) {
       {message && <p className={message.error ? "import-status is-error" : "import-status"}
         role={message.error ? "alert" : "status"}>{message.text}</p>}
     </form>
+  );
+}
+
+export function ChangeListingPhoto({ itemId, onImported, onClose }) {
+  const dialog = useRef(null);
+
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal();
+  }, []);
+
+  return (
+    <dialog className="import-popover" ref={dialog} aria-labelledby="change-photo-title" onClose={onClose}>
+      <header className="import-popover__header">
+        <h2 className="import-popover__title" id="change-photo-title">Change photo</h2>
+        <button className="import-icon-button" type="button" aria-label="Close photo picker"
+          onClick={() => dialog.current.close()}><X size={20} /></button>
+      </header>
+      <ProductLinkImport itemId={itemId} onImported={(item) => {
+        onImported(item);
+        dialog.current?.close();
+      }} />
+    </dialog>
   );
 }
 
