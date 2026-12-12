@@ -37,8 +37,13 @@ function ProductLinkImport({ onImported, itemId }) {
   const [preview, setPreview] = useState(null);
   const [photo, setPhoto] = useState(null);
   const [unavailable, setUnavailable] = useState([]);
+  const [loaded, setLoaded] = useState([]);
+  const [removeBackground, setRemoveBackground] = useState(true);
   const [clothesOnly, setClothesOnly] = useState(false);
   const savedPagePanel = useRef(null);
+  const selectedPhoto = photo ?? preview?.photos.findIndex((_src, index) => loaded.includes(index) && !unavailable.includes(index));
+  const canSavePhoto = Number.isInteger(selectedPhoto) && selectedPhoto >= 0 &&
+    loaded.includes(selectedPhoto) && !unavailable.includes(selectedPhoto);
 
   useEffect(() => {
     if (!itemId) return;
@@ -61,6 +66,7 @@ function ProductLinkImport({ onImported, itemId }) {
     setPreview(null);
     setPhoto(null);
     setUnavailable([]);
+    setLoaded([]);
     setClothesOnly(false);
   }
 
@@ -85,13 +91,13 @@ function ProductLinkImport({ onImported, itemId }) {
   }
 
   async function savePhoto() {
-    if (busy || photo === null || unavailable.includes(photo)) return;
+    if (busy || !canSavePhoto) return;
     setBusy(true);
     setMessage(null);
     try {
       const item = await api("/api/import/product-link", {
         method: "POST",
-        body: JSON.stringify({ previewId: preview.id, photo, part, clothesOnly }),
+        body: JSON.stringify({ previewId: preview.id, photo: selectedPhoto, part, clothesOnly, removeBackground }),
       });
       onImported(item);
       if (itemId) return;
@@ -143,18 +149,23 @@ function ProductLinkImport({ onImported, itemId }) {
             {preview.photos.map((src, index) => (
               <label className="product-photo-choice" key={src}>
                 <input type="radio" name="listing-photo" aria-label={`Listing photo ${index + 1}`}
-                  disabled={unavailable.includes(index)} checked={photo === index}
+                  disabled={unavailable.includes(index)} checked={selectedPhoto === index}
                   onChange={() => { setPhoto(index); setClothesOnly(false); }} />
                 {unavailable.includes(index) ? <span>Photo {index + 1} unavailable</span> :
                   <img src={src} alt={`Listing photo ${index + 1}`} loading={index < 6 ? "eager" : "lazy"}
+                    onLoad={() => setLoaded((current) => current.includes(index) ? current : [...current, index])}
                     onError={() => setUnavailable((current) => [...current, index])} />}
               </label>
             ))}
           </div>
           <label className="clothes-only-check">
-            <input type="checkbox" checked={clothesOnly} disabled={photo === null || unavailable.includes(photo)}
-              onChange={(event) => setClothesOnly(event.target.checked)} />
+            <input type="checkbox" checked={clothesOnly} disabled={!canSavePhoto}
+              onChange={(event) => { setPhoto(selectedPhoto); setClothesOnly(event.target.checked); }} />
             This photo shows only the item, with no person or model
+          </label>
+          <label className="clothes-only-check">
+            <input type="checkbox" checked={removeBackground} onChange={(event) => setRemoveBackground(event.target.checked)} />
+            Remove solid background when saving
           </label>
           <div className="import-product-form__actions">
             {!itemId && (
@@ -163,7 +174,7 @@ function ProductLinkImport({ onImported, itemId }) {
               </select>
             )}
             <button type="button" className="import-button import-button--primary"
-              disabled={photo === null || unavailable.includes(photo)} onClick={savePhoto}>
+              disabled={!canSavePhoto} onClick={savePhoto}>
               {busy ? "Saving photo…" : "Save chosen photo"}
             </button>
           </div>

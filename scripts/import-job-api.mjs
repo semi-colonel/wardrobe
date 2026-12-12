@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fetchProductArtwork, fetchProductListing, normalizeArtwork, productUnparsed } from "./product-link.mjs";
+import { removeSolidBackground } from "./solid-background.mjs";
 
 const LIBRARY_ASSET_ROOT = "/api/import/library";
 const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"]);
@@ -133,7 +134,7 @@ export function wardrobeImportApi({ env } = {}) {
     }
   }
 
-  async function importProduct({ previewId, photo, part, clothesOnly }) {
+  async function importProduct({ previewId, photo, part, clothesOnly, removeBackground }) {
     if (!Number.isInteger(photo)) throw productUnparsed();
     const { listing, itemId } = getPreview(previewId);
     if (!itemId && !PARTS.has(part)) throw productUnparsed();
@@ -144,7 +145,9 @@ export function wardrobeImportApi({ env } = {}) {
     }
     activeProductImports++;
     try {
-      const artwork = await fetchProductArtwork(photos[photo]);
+      const original = await fetchProductArtwork(photos[photo]);
+      const artwork = removeBackground === false ? original :
+        await removeSolidBackground(original).catch(() => original);
       return await savePiece({ name, part, artwork, product, clothesOnly: clothesOnly === true, itemId });
     } finally {
       activeProductImports--;
