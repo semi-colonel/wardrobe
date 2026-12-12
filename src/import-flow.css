@@ -81,3 +81,12 @@
 .import-button:disabled { cursor: default; opacity: 0.5; }
 .import-hint, .import-status { margin: 0; color: var(--import-muted); font-size: 14px; overflow-wrap: anywhere; }
 .import-status.is-error { color: #8a3f35; }
+
+.clothes-only-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+}
+.clothes-only-check input { flex-shrink: 0; accent-color: var(--ink); }
+.viewer-details .clothes-only-check { margin-block: 16px; }

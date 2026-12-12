@@ -92,6 +92,7 @@ export function WardrobeImportFlow({ onImported }) {
   const [file, setFile] = useState(null);
   const [fileVersion, setFileVersion] = useState(0);
   const [name, setName] = useState("");
+  const [clothesOnly, setClothesOnly] = useState(false);
   const [part, setPart] = useState("upperbody");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -104,6 +105,7 @@ export function WardrobeImportFlow({ onImported }) {
       if (!image || busy) return;
       event.preventDefault();
       setFile(image);
+      setClothesOnly(false);
       setFileVersion((version) => version + 1);
       setMessage(null);
       if (!dialog.current.open) dialog.current.showModal();
@@ -131,10 +133,11 @@ export function WardrobeImportFlow({ onImported }) {
       const dataUrl = await fileToDataUrl(file);
       const item = await api("/api/import/photo", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), part, image: dataUrl.split(",")[1] }),
+        body: JSON.stringify({ name: name.trim(), part, clothesOnly, image: dataUrl.split(",")[1] }),
       });
       onImported(item);
       setFile(null);
+      setClothesOnly(false);
       setFileVersion((version) => version + 1);
       setName("");
       setMessage({ text: `${item.name} is in your wardrobe.` });
@@ -160,7 +163,7 @@ export function WardrobeImportFlow({ onImported }) {
         <form className="import-product-form" onSubmit={submitPhoto}>
           <label htmlFor="wardrobe-photo">Clothing photo</label>
           <input id="wardrobe-photo" type="file" accept="image/*" key={fileVersion} disabled={busy}
-            onChange={(event) => { setFile(event.target.files[0] || null); setMessage(null); }} />
+            onChange={(event) => { setFile(event.target.files[0] || null); setClothesOnly(false); setMessage(null); }} />
           <p className="import-hint">{file ? `Selected photo: ${file.name}` : "Choose, drop, or paste a photo of one item."}</p>
           <label htmlFor="wardrobe-photo-name">Item name</label>
           <input id="wardrobe-photo-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required disabled={busy} />
@@ -172,6 +175,10 @@ export function WardrobeImportFlow({ onImported }) {
               {busy ? "Saving photo…" : "Add photo"}
             </button>
           </div>
+          <label className="clothes-only-check">
+            <input type="checkbox" checked={clothesOnly} onChange={(event) => setClothesOnly(event.target.checked)} disabled={!file || busy} />
+            This photo shows only the item, with no person or model
+          </label>
           {message && <p className={message.error ? "import-status is-error" : "import-status"}
             role={message.error ? "alert" : "status"}>{message.text}</p>}
         </form>

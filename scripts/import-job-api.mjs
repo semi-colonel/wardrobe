@@ -60,7 +60,7 @@ export function wardrobeImportApi({ env } = {}) {
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
   }
 
-  function savePiece({ name, part, artwork, product }) {
+  function savePiece({ name, part, artwork, product, clothesOnly = false }) {
     return writeLibrary(async () => {
       const records = await loadImported();
       if (product) {
@@ -71,7 +71,7 @@ export function wardrobeImportApi({ env } = {}) {
       const assetName = `${id}-garment.png`;
       const file = path.join(libraryAssetDir, assetName);
       const image = `${LIBRARY_ASSET_ROOT}/${assetName}`;
-      const record = { id, name, part, image, thumbnail: image, tags: [], ...(product && { product }) };
+      const record = { id, name, part, image, thumbnail: image, tags: [], clothesOnly, ...(product && { product }) };
       await writeFile(file, artwork, { flag: "wx" });
       try {
         await atomicJson(importedFile, [...records, record]);
@@ -97,7 +97,7 @@ export function wardrobeImportApi({ env } = {}) {
     }
   }
 
-  async function importPhoto({ name, part, image }) {
+  async function importPhoto({ name, part, image, clothesOnly }) {
     if (typeof name !== "string" || !name.trim() || name.trim().length > 120 || !PARTS.has(part)) {
       throw Object.assign(new Error("Enter a name and choose a category."), { status: 400 });
     }
@@ -114,7 +114,7 @@ export function wardrobeImportApi({ env } = {}) {
     } catch {
       throw Object.assign(new Error("Could not read the photo. Try a JPEG, PNG, or WebP."), { status: 422 });
     }
-    return savePiece({ name: name.trim(), part, artwork });
+    return savePiece({ name: name.trim(), part, artwork, clothesOnly: clothesOnly === true });
   }
 
   async function handler(req, res, next) {
@@ -148,9 +148,25 @@ export function wardrobeImportApi({ env } = {}) {
         }
         return json(res, 200, await importProduct(link, part, html));
       }
-      const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
-      if (wardrobeDeleteMatch && req.method === "DELETE") {
-        const id = wardrobeDeleteMatch[1];
+      const wardrobeItemMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
+      if (wardrobeItemMatch && req.method === "PATCH") {
+        if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
+          return json(res, 415, { error: "Expected a JSON request body" });
+        }
+        const { clothesOnly } = (await body(req, 1024)) || {};
+        if (typeof clothesOnly !== "boolean") return json(res, 400, { error: "Choose whether the photo shows only clothes." });
+        const id = wardrobeItemMatch[1];
+        return await writeLibrary(async () => {
+          const records = await loadImported();
+          const index = records.findIndex((record) => record.id === id);
+          if (index < 0) return json(res, 404, { error: "Wardrobe item not found" });
+          records[index] = { ...records[index], clothesOnly };
+          await atomicJson(importedFile, records);
+          return json(res, 200, { id, clothesOnly });
+        });
+      }
+      if (wardrobeItemMatch && req.method === "DELETE") {
+        const id = wardrobeItemMatch[1];
         return await writeLibrary(async () => {
           const records = await loadImported();
           const next = records.filter((record) => record.id !== id);

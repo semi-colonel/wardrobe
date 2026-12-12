@@ -336,7 +336,7 @@ function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleSta
   );
 }
 
-function ItemViewer({ item, onClose, onSave, onDelete }) {
+function ItemViewer({ item, onClose, onSave, onDelete, onClothesOnlyChange }) {
   const closeButtonRef = useRef(null);
   const imageRef = useRef(null);
   const samplingCanvasRef = useRef(null);
@@ -346,6 +346,27 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   const [palette, setPalette] = useState(item.palette || []);
   const [draft, setDraft] = useState({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])] });
   const [shaking, setShaking] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+
+  async function confirmPhoto(clothesOnly) {
+    setPhotoBusy(true);
+    setPhotoError("");
+    try {
+      const response = await fetch(`/api/import/wardrobe/${encodeURIComponent(item.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clothesOnly }),
+      });
+      if (!response.ok) throw new Error("Could not save the photo setting.");
+      onClothesOnlyChange(item.id, (await response.json()).clothesOnly);
+    } catch (error) {
+      setPhotoError(error.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   const [closeBlocked, setCloseBlocked] = useState(false);
   const type = TYPE_MAP[item.part]?.singular || "Wardrobe item";
   const hasModeledImage = Boolean(item.modeledImage);
@@ -514,6 +535,13 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
           sampleStatus={sampleStatus}
         />
 
+        <label className="clothes-only-check">
+          <input type="checkbox" checked={item.clothesOnly === true} disabled={photoBusy}
+            onChange={(event) => confirmPhoto(event.target.checked)} />
+          The item photo shows only the clothing, with no person or model
+        </label>
+        {photoError && <p role="alert" className="import-status is-error">{photoError}</p>}
+
         {item.product && (
           <section className="viewer-product" aria-label="Product details">
             <p>{item.product.description}</p>
@@ -561,7 +589,10 @@ function randomFit(itemsByType, previous = {}) {
   }));
 }
 
-function FitViewer({ itemsByType, onOpen }) {
+function FitViewer({ itemsByType: wardrobeItems, onOpen }) {
+  const itemsByType = useMemo(() => new Map(FIT_TYPES.map(({ id }) => [
+    id, (wardrobeItems.get(id) || []).filter((item) => item.clothesOnly === true && item.image),
+  ])), [wardrobeItems]);
   const [fit, setFit] = useState(() => randomFit(itemsByType));
   const canShuffle = FIT_TYPES.some(({ id }) => (itemsByType.get(id)?.length || 0) > 1);
 
@@ -585,7 +616,7 @@ function FitViewer({ itemsByType, onOpen }) {
                   <OptimizedImage src={item.image || item.thumbnail} alt="" sizes="300px" breakpoints={[180, 320, 480, 640]} />
                   <span>{item.name || label}</span>
                 </button>
-              ) : <p>Add an item in this category to include it in a fit.</p>}
+              ) : <p>Confirm a clothes-only photo in Wardrobe to fill this slot.</p>}
             </section>
           );
         })}
@@ -729,7 +760,9 @@ export function App() {
         )}
       </main>
 
-      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
+      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem}
+        onClothesOnlyChange={(id, clothesOnly) => setItems((current) => current.map((item) =>
+          item.id === id ? { ...item, clothesOnly } : item))} />}
       <WardrobeImportFlow onImported={addImportedItem} />
     </div>
   );
