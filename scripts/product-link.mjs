@@ -86,12 +86,56 @@ async function download(url, { limit, accepts, signal }, redirects = 0) {
 
 function findProduct(value) {
   const stack = [value];
+  let group;
   while (stack.length) {
     const node = stack.pop();
     if (!node || typeof node !== "object") continue;
-    if ([node["@type"]].flat().some((type) => /(?:^|\/)Product$/i.test(type))) return node;
+    const types = [node["@type"]].flat();
+    if (types.some((type) => /(?:^|\/)Product$/i.test(type))) return node;
+    if (types.some((type) => /(?:^|\/)ProductGroup$/i.test(type))) {
+      group ??= node;
+      const variant = [node.hasVariant].flat().find((item) => item?.image);
+      if (variant) return { ...node, ...variant };
+    }
     for (const child of Object.values(node).reverse()) {
       if (child && typeof child === "object") stack.push(child);
+    }
+  }
+  return group;
+}
+
+function retailerProduct(url) {
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const path = url.pathname;
+  if (host === "uniqlo.com" && /\/products\/E\d{6}(?:-\d{3})?(?:\/|$)/i.test(path)) return "Uniqlo";
+  if (host === "myntra.com" && /\/\d+\/buy\/?$/i.test(path)) return "Myntra";
+  if (/^adidas\.(?:com|co\.in|co\.uk|de|fr|ca|com\.au|co\.jp|co\.nz|co\.za|es|it|nl|in)$/.test(host)
+      && /\/[A-Z0-9]{5,8}\.html$/i.test(path)) return "Adidas";
+  return null;
+}
+
+function myntraProduct($) {
+  for (const element of $("script").toArray()) {
+    const match = $(element).text().trim().match(/^window\.__myx\s*=\s*([\s\S]+?)\s*;?$/);
+    if (!match) continue;
+    try {
+      const product = JSON.parse(match[1]).pdpData;
+      if (!product?.name) continue;
+      const image = product.media?.albums?.flatMap((album) => (album.images || []).map(
+        (item) => item.imageURL || item.secureSrc?.replace(/h_\(\$height\),q_\(\$qualityPercentage\),w_\(\$width\)\/v1\//, ""),
+      ));
+      return {
+        name: product.name,
+        description: product.productDetails?.map((detail) => detail.description).filter(Boolean).join(" "),
+        image,
+        brand: product.brand,
+        category: product.articleType?.typeName,
+        sku: product.id,
+        offers: { price: product.price?.discounted ?? product.price?.discountedPrice, priceCurrency: "INR" },
+      };
+    } catch {
+      // A script with extra JavaScript is not a JSON payload.
     }
   }
 }
@@ -101,7 +145,7 @@ function plainText(value, limit = 200) {
   return load(String(value), {}, false).text().replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
-export function readProductPage(html) {
+export function readProductPage(html, url) {
   const $ = load(html);
   const meta = (key) => $(`meta[property="${key}"],meta[name="${key}"]`).first().attr("content");
   let data;
@@ -113,43 +157,59 @@ export function readProductPage(html) {
       // Some storefronts include malformed blocks alongside valid product data.
     }
   });
-  if (!data && !/^product(?:\.|$)/i.test(meta("og:type") || "") && !meta("product:price:amount")) {
+  const retailer = retailerProduct(url);
+  const retailerData = retailer === "Myntra" ? myntraProduct($) : null;
+  if (!data && retailerData) data = retailerData;
+  if (!data && !retailer && !/^product(?:\.|$)/i.test(meta("og:type") || "") && !meta("product:price:amount")) {
     throw productUnparsed();
   }
   data ??= {};
-  const name = plainText(data.name || meta("og:title") || meta("twitter:title") || $("title").first().text(), 120);
-  const description = plainText(data.description || meta("og:description") || meta("twitter:description") || meta("description"), 4000);
+  const textAt = (selector) => $(selector).first().text().trim();
+  const productName = retailer === "Myntra" ? textAt(".pdp-name") :
+    textAt('[data-auto-id="product-title"], [data-testid="product-title"], [itemprop="name"]');
+  const productDescription = retailer === "Myntra" ? textAt(".pdp-product-description-content") :
+    textAt('[data-auto-id="product-description"], [data-testid="product-description"], [itemprop="description"]');
+  const name = plainText(data.name || retailerData?.name || productName || meta("og:title") || meta("twitter:title")
+    || (!retailer && $("title").first().text()), 120);
+  const description = plainText(data.description || retailerData?.description || productDescription
+    || meta("og:description") || meta("twitter:description") || meta("description"), 4000);
   const images = [data.image].flat().map((image) => typeof image === "string" ? image : image?.url || image?.contentUrl);
-  images.push(meta("og:image:secure_url"), meta("og:image"), meta("twitter:image"));
-  const offer = [data.offers].flat()[0] || {};
+  images.push(...(retailerData?.image || []), meta("og:image:secure_url"), meta("og:image"), meta("twitter:image"));
+  if (retailer) {
+    images.push(...$('[itemprop="image"], [data-auto-id="image-grid"] img, [data-testid="product-image"] img, .image-grid-image img')
+      .map((_index, element) => $(element).attr("content") || $(element).attr("src")).get());
+  }
+  const offer = [data.offers || retailerData?.offers].flat()[0] || {};
   return {
     name,
     description,
     images: [...new Set(images.filter((image) => typeof image === "string" && image.trim()))].slice(0, 4),
-    brand: plainText(data.brand?.name || data.brand || meta("product:brand")),
+    brand: plainText(data.brand?.name || data.brand || retailerData?.brand?.name || meta("product:brand") || (retailer !== "Myntra" && retailer)),
     price: plainText(offer.price ?? offer.lowPrice ?? offer.priceSpecification?.price ?? meta("product:price:amount")),
     currency: plainText(offer.priceCurrency || offer.priceSpecification?.priceCurrency || meta("product:price:currency")),
     availability: plainText(offer.availability || meta("product:availability")).split("/").pop(),
     category: plainText(data.category || meta("product:category")),
-    sku: plainText(data.sku),
+    sku: plainText(data.sku || retailerData?.sku),
   };
 }
 
-export async function fetchProductLink(link) {
+export async function fetchProductLink(link, html) {
   if (typeof link !== "string" || link.length > 2048) throw productMissing();
   const candidate = link.trim();
   if (!candidate) throw productMissing();
   const url = publicUrl(/^[a-z][a-z\d+.-]*:/i.test(candidate) ? candidate : `https://${candidate}`);
   const signal = AbortSignal.timeout(18000);
+  const suppliedPage = typeof html === "string" && Boolean(html);
+  if (suppliedPage && !retailerProduct(url)) throw productUnparsed();
   let page;
   try {
-    page = await download(url, { limit: 3 * 1024 * 1024, accepts: "text/html,application/xhtml+xml", signal });
+    page = suppliedPage ? { bytes: Buffer.from(html), url } : await download(url, { limit: 3 * 1024 * 1024, accepts: "text/html,application/xhtml+xml", signal });
   } catch (error) {
     if (error.status === 404 || ["ENOTFOUND", "ENODATA", "ECONNREFUSED", "EAI_NONAME"].includes(error.code)) throw productMissing();
     throw productUnparsed();
   }
 
-  const { name, description, images, ...details } = readProductPage(page.bytes.toString("utf8"));
+  const { name, description, images, ...details } = readProductPage(page.bytes.toString("utf8"), page.url);
   if (!name || !description) throw productUnparsed();
   for (const image of images) {
     if (signal.aborted) break;

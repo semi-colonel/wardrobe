@@ -434,14 +434,14 @@ export function wardrobeImportApi(options = {}) {
     return record;
   }
 
-  async function importProduct(link, part) {
+  async function importProduct(link, part, html) {
     if (!PARTS.has(part)) throw productUnparsed();
     if (activeProductImports >= 2) {
       throw Object.assign(new Error("Product importer is busy. Try again shortly."), { status: 429 });
     }
     activeProductImports++;
     try {
-      const { name, description, sourceUrl, artwork, ...productDetails } = await fetchProductLink(link);
+      const { name, description, sourceUrl, artwork, ...productDetails } = await fetchProductLink(link, html);
       return await writeLibrary(async () => {
         const records = await loadImported();
         const existing = records.find((record) => record.product?.sourceUrl === sourceUrl);
@@ -546,8 +546,11 @@ export function wardrobeImportApi(options = {}) {
         if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
           return json(res, 415, { error: "Expected a JSON request body" });
         }
-        const { link, part } = await body(req, 4096);
-        return json(res, 200, await importProduct(link, part));
+        const { link, part, html } = (await body(req, 12 * 1024 * 1024)) || {};
+        if (html && (typeof html !== "string" || Buffer.byteLength(html) > 6 * 1024 * 1024)) {
+          return json(res, 413, { error: "Saved HTML must be under 6 MB." });
+        }
+        return json(res, 200, await importProduct(link, part, html));
       }
       const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
       if (wardrobeDeleteMatch && req.method === "DELETE") {

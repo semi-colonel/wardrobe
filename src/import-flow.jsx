@@ -138,6 +138,8 @@ function ProductLinkImport({ onImported }) {
   const [part, setPart] = useState("upperbody");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  const [savedPage, setSavedPage] = useState(null);
+  const [showSavedPage, setShowSavedPage] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
@@ -145,13 +147,17 @@ function ProductLinkImport({ onImported }) {
     setBusy(true);
     setMessage(null);
     try {
+      if (savedPage?.size > 6 * 1024 * 1024) throw new Error("Saved HTML must be under 6 MB.");
+      const html = savedPage && await savedPage.text();
       const item = await api("/api/import/product-link", {
         method: "POST",
-        body: JSON.stringify({ link, part }),
+        body: JSON.stringify({ link, part, html }),
       });
       onImported(item);
       setMessage({ text: `${item.name} is in your wardrobe.` });
       setLink("");
+      setSavedPage(null);
+      setShowSavedPage(false);
     } catch (error) {
       setMessage({ text: error.message, error: true });
     } finally {
@@ -163,7 +169,7 @@ function ProductLinkImport({ onImported }) {
     <form className="import-product-form" onSubmit={submit}>
       <label htmlFor="product-link">Product link</label>
       <input id="product-link" type="text" inputMode="url" autoComplete="url" maxLength={2048}
-        required value={link} disabled={busy} onChange={(event) => setLink(event.target.value)}
+        required value={link} disabled={busy} onChange={(event) => { setLink(event.target.value); setSavedPage(null); }}
         placeholder="https://store.example/product" />
       <div className="import-product-form__actions">
         <select aria-label="Wardrobe category" value={part} disabled={busy} onChange={(event) => setPart(event.target.value)}>
@@ -177,6 +183,12 @@ function ProductLinkImport({ onImported }) {
           {busy ? "Reading product…" : "Add product"}
         </button>
       </div>
+      <details open={showSavedPage} onToggle={(event) => setShowSavedPage(event.currentTarget.open)}>
+        <summary>Use saved Uniqlo, Myntra, or Adidas page</summary>
+        <p>Open the product in your browser, save it as HTML, then choose the file here with the original product link above.</p>
+        <input type="file" accept=".html,.htm,text/html" aria-label="Saved product page"
+          key={link} disabled={busy} onChange={(event) => setSavedPage(event.target.files[0] || null)} />
+      </details>
       {message && <p className={message.error ? "import-status is-error" : "import-status"}
         role={message.error ? "alert" : "status"}>{message.text}</p>}
     </form>
