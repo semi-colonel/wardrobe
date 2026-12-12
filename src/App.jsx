@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ImageSquare, Plus, Shuffle, Trash, User, X } from "@phosphor-icons/react";
+import { Check, CoatHanger, ImageSquare, List, Plus, Shuffle, TShirt, Trash, User, X } from "@phosphor-icons/react";
 import { ChangeListingPhoto, WardrobeImportFlow } from "./import-flow.jsx";
 import { OptimizedImage } from "./OptimizedImage.jsx";
 
@@ -621,14 +621,12 @@ function FitViewer({ itemsByType: wardrobeItems, onOpen }) {
           const pieces = itemsByType.get(id) || [];
           const item = pieces.find(({ id: itemId }) => itemId === fit[id]) || pieces[0];
           return (
-            <section className="fit-slot" key={id} aria-labelledby={`fit-${id}`}>
-              <h2 id={`fit-${id}`}>{label}</h2>
+            <section className={`fit-slot${item ? " has-piece" : ""}`} key={id} aria-label={label}>
               {item ? (
-                <button className="fit-piece" type="button" onClick={() => onOpen(item.id)}>
+                <button className="fit-piece" type="button" aria-label={`View ${item.name || label}`} onClick={() => onOpen(item.id)}>
                   <OptimizedImage src={item.image || item.thumbnail} alt="" sizes="300px" breakpoints={[180, 320, 480, 640]} />
-                  <span>{item.name || label}</span>
                 </button>
-              ) : <p>Confirm a clothes-only photo in Wardrobe to fill this slot.</p>}
+              ) : <div className="fit-slot-empty"><h3>{label}</h3><p>Confirm a clothes-only photo in Wardrobe to fill this slot.</p></div>}
             </section>
           );
         })}
@@ -641,6 +639,7 @@ export function App() {
   const [items, setItems] = useState([]);
   const [activeType, setActiveType] = useState("all");
   const [view, setView] = useState("wardrobe");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -714,19 +713,46 @@ export function App() {
   function chooseView(nextView) {
     setSelectedId(null);
     setView(nextView);
+    setMenuOpen(false);
   }
 
   return (
-    <div className={`app-shell${selectedItem ? " has-selection" : ""}`}>
-      <header className="wardrobe-banner">
-        <h1 className="wardrobe-brand">Wardrobe</h1>
-        <span className="wardrobe-avatar" role="img" aria-label="Profile"><User size={23} weight="duotone" aria-hidden="true" /></span>
+    <div className={`app-shell${selectedItem ? " has-selection" : ""}${menuOpen ? " menu-open" : ""}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && menuOpen && !selectedItem && !document.querySelector("dialog[open]")) {
+          setMenuOpen(false);
+          document.getElementById("wardrobe-menu-toggle")?.focus();
+        }
+      }}>
+      <header className="wardrobe-controls">
+        <button className="wardrobe-menu-toggle" id="wardrobe-menu-toggle" type="button" aria-expanded={menuOpen}
+          aria-controls="wardrobe-menu" aria-label={menuOpen ? "Collapse side menu" : "Expand side menu"}
+          onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? <X size={21} aria-hidden="true" /> : <List size={22} aria-hidden="true" />}
+        </button>
+        <h1 className="wardrobe-brand">
+          <button type="button" aria-label="Back to Wardrobe" onClick={() => {
+            chooseView("wardrobe");
+            setActiveType("all");
+            window.scrollTo(0, 0);
+          }}>
+            <CoatHanger size={23} aria-hidden="true" /> Wardrobe
+          </button>
+        </h1>
+        <span className="wardrobe-avatar" role="img" aria-label="Profile">
+          <User size={23} weight="duotone" aria-hidden="true" />
+        </span>
       </header>
-      <nav className="app-menu" aria-label="Main menu">
-        <button type="button" aria-current={view === "wardrobe" ? "page" : undefined}
-          onClick={() => chooseView("wardrobe")}>Wardrobe</button>
-        <button type="button" aria-current={view === "fit" ? "page" : undefined}
-          onClick={() => chooseView("fit")}>Fit Viewer</button>
+      {menuOpen && <div className="app-menu-scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+      <nav className="app-menu" id="wardrobe-menu" aria-label="Main menu">
+        <button type="button" title="Wardrobe" aria-label="Wardrobe" aria-current={view === "wardrobe" ? "page" : undefined}
+          onClick={() => chooseView("wardrobe")}>
+          <CoatHanger size={22} aria-hidden="true" /> <span>Wardrobe</span>
+        </button>
+        <button type="button" title="Fit Viewer" aria-label="Fit Viewer" aria-current={view === "fit" ? "page" : undefined}
+          onClick={() => chooseView("fit")}>
+          <TShirt size={22} aria-hidden="true" /> <span>Fit Viewer</span>
+        </button>
       </nav>
       <main className="gallery-pane">
         {view === "fit" ? (
