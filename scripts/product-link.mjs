@@ -193,6 +193,13 @@ export function readProductPage(html, url) {
   };
 }
 
+export async function normalizeArtwork(bytes) {
+  const input = sharp(bytes, { limitInputPixels: 25_000_000 });
+  const { format } = await input.metadata();
+  if (!["jpeg", "png", "webp", "gif", "heif", "avif"].includes(format)) throw new Error("Unsupported image format");
+  return input.rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+}
+
 export async function fetchProductLink(link, html) {
   if (typeof link !== "string" || link.length > 2048) throw productMissing();
   const candidate = link.trim();
@@ -216,10 +223,7 @@ export async function fetchProductLink(link, html) {
     try {
       const imageUrl = publicUrl(image, page.url);
       const { bytes } = await download(imageUrl, { limit: 10 * 1024 * 1024, accepts: "image/*", signal });
-      const input = sharp(bytes, { limitInputPixels: 20_000_000 });
-      const { format } = await input.metadata();
-      if (!["jpeg", "png", "webp", "gif", "heif", "avif"].includes(format)) continue;
-      const artwork = await input.rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+      const artwork = await normalizeArtwork(bytes);
       return { name, description, ...details, sourceUrl: page.url.href, artwork };
     } catch {
       // Try the next advertised image when a storefront blocks one variant.

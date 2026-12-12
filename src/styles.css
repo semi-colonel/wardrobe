@@ -953,3 +953,73 @@ button { font: inherit; }
 .viewer-product dt { font-weight: 600; }
 .viewer-product dd { margin: 0; }
 .viewer-product a { color: inherit; text-underline-offset: 3px; }
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: start;
+}
+
+.app-menu {
+  position: sticky;
+  top: 0;
+  min-height: 100vh;
+  padding: 55px 14px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+}
+
+.app-menu button,
+.fit-header button {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-menu button[aria-current="page"],
+.app-menu button:hover { background: rgba(25, 25, 25, .07); }
+.app-menu button[aria-current="page"] { font-weight: 650; }
+
+.fit-viewer { width: min(100%, 660px); margin-inline: auto; padding: 44px 24px 80px; }
+.fit-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.fit-header h1 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 500; }
+.fit-header button { display: flex; align-items: center; gap: 8px; border-color: var(--line); }
+.fit-header button:disabled { opacity: .45; cursor: default; }
+.fit-stack { margin-top: 24px; }
+.fit-slot { border-top: 1px solid var(--line); padding: 12px 0; }
+.fit-slot h2 { margin: 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+.fit-slot p { color: var(--muted); }
+.fit-piece {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: zoom-in;
+}
+.fit-piece img { width: min(100%, 300px); height: clamp(130px, 24vh, 220px); object-fit: contain; }
+.fit-slot:last-child .fit-piece img { height: clamp(100px, 18vh, 165px); }
+
+@media (max-width: 640px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .app-menu {
+    z-index: 5;
+    flex-direction: row;
+    min-height: auto;
+    padding: 8px 18px;
+    background: var(--paper);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .fit-viewer { padding: 24px 18px 80px; }
+}

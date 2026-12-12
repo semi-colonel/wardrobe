@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Plus, Trash, X } from "@phosphor-icons/react";
+import { Check, Plus, Shuffle, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
 import { OptimizedImage } from "./OptimizedImage.jsx";
 
@@ -551,9 +551,53 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   );
 }
 
+const FIT_TYPES = ROW_TYPES.slice(0, 3);
+
+function randomFit(itemsByType, previous = {}) {
+  return Object.fromEntries(FIT_TYPES.map(({ id }) => {
+    const pieces = itemsByType.get(id) || [];
+    const choices = pieces.length > 1 ? pieces.filter((item) => item.id !== previous[id]) : pieces;
+    return [id, choices[Math.floor(Math.random() * choices.length)]?.id];
+  }));
+}
+
+function FitViewer({ itemsByType, onOpen }) {
+  const [fit, setFit] = useState(() => randomFit(itemsByType));
+  const canShuffle = FIT_TYPES.some(({ id }) => (itemsByType.get(id)?.length || 0) > 1);
+
+  return (
+    <section className="fit-viewer" aria-labelledby="fit-title">
+      <header className="fit-header">
+        <h1 id="fit-title">Fit Viewer</h1>
+        <button type="button" onClick={() => setFit((previous) => randomFit(itemsByType, previous))} disabled={!canShuffle}>
+          <Shuffle aria-hidden="true" size={18} /> Shuffle fit
+        </button>
+      </header>
+      <div className="fit-stack" aria-live="polite">
+        {FIT_TYPES.map(({ id, label }) => {
+          const pieces = itemsByType.get(id) || [];
+          const item = pieces.find(({ id: itemId }) => itemId === fit[id]) || pieces[0];
+          return (
+            <section className="fit-slot" key={id} aria-labelledby={`fit-${id}`}>
+              <h2 id={`fit-${id}`}>{label}</h2>
+              {item ? (
+                <button className="fit-piece" type="button" onClick={() => onOpen(item.id)}>
+                  <OptimizedImage src={item.image || item.thumbnail} alt="" sizes="300px" breakpoints={[180, 320, 480, 640]} />
+                  <span>{item.name || label}</span>
+                </button>
+              ) : <p>Add an item in this category to include it in a fit.</p>}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function App() {
   const [items, setItems] = useState([]);
   const [activeType, setActiveType] = useState("all");
+  const [view, setView] = useState("wardrobe");
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -620,58 +664,73 @@ export function App() {
     setItems((current) => current.some((item) => item.id === newItem.id) ? current : [...current, newItem]);
   }, []);
 
-  const attachImportedModeledImage = useCallback((jobId, modeledImage) => {
-    const id = `import-${jobId}`;
-    setItems((current) => current.map((item) => item.id === id ? { ...item, modeledImage } : item));
-  }, []);
+  function chooseView(nextView) {
+    setSelectedId(null);
+    setView(nextView);
+  }
 
   return (
     <div className={`app-shell${selectedItem ? " has-selection" : ""}`}>
+      <nav className="app-menu" aria-label="Main menu">
+        <button type="button" aria-current={view === "wardrobe" ? "page" : undefined}
+          onClick={() => chooseView("wardrobe")}>Wardrobe</button>
+        <button type="button" aria-current={view === "fit" ? "page" : undefined}
+          onClick={() => chooseView("fit")}>Fit Viewer</button>
+      </nav>
       <main className="gallery-pane">
-        <header className="gallery-header">
-          <div className="gallery-meta-row">
-            <p className="piece-count">{items.length} {items.length === 1 ? "piece" : "pieces"}</p>
-          </div>
-          <nav className="category-nav" aria-label="Filter wardrobe by item type">
-            {TYPES.map((type) => (
-              <button
-                key={type.id}
-                type="button"
-                className={activeType === type.id ? "active" : ""}
-                onClick={() => chooseType(type.id)}
-                aria-pressed={activeType === type.id}
-              >
-                {type.label}
-              </button>
-            ))}
-          </nav>
-        </header>
+        {view === "fit" ? (
+          <>
+            {error && <p className="status error" role="alert">{error}</p>}
+            {loading ? <p className="status" role="status">Loading wardrobe</p> :
+              <FitViewer itemsByType={itemsByType} onOpen={setSelectedId} />}
+          </>
+        ) : (
+          <>
+            <header className="gallery-header">
+              <div className="gallery-meta-row">
+                <p className="piece-count">{items.length} {items.length === 1 ? "piece" : "pieces"}</p>
+              </div>
+              <nav className="category-nav" aria-label="Filter wardrobe by item type">
+                {TYPES.map((type) => (
+                  <button
+                    key={type.id}
+                    type="button"
+                    className={activeType === type.id ? "active" : ""}
+                    onClick={() => chooseType(type.id)}
+                    aria-pressed={activeType === type.id}
+                  >
+                    {type.label}
+                  </button>
+                ))}
+              </nav>
+            </header>
 
-        {error && <p className="status error">{error}</p>}
-        {!error && loading && <p className="status">Loading wardrobe</p>}
-        {!error && !loading && !items.length && <p className="status empty">Drop, paste, or add a photo to import your first piece.</p>}
+            {error && <p className="status error">{error}</p>}
+            {!error && loading && <p className="status">Loading wardrobe</p>}
+            {!error && !loading && !items.length && <p className="status empty">Add a photo or product link to save your first piece.</p>}
 
-        {!!items.length && (activeType === "all" ? (
-          <div className="gallery-rows">
-            {[...ROW_TYPES, OTHER_TYPE].filter(({ id }) => itemsByType.has(id)).map(({ id, label }) => (
-              <section className="gallery-row" key={id} aria-labelledby={`gallery-row-${id}`}>
-                <h2 id={`gallery-row-${id}`}>{label}</h2>
-                <div className="gallery-row__items" role="group" aria-label={`${label} items`} tabIndex={0}>
-                  {itemsByType.get(id).map((item) => galleryItem(item, true))}
-                </div>
+            {!!items.length && (activeType === "all" ? (
+              <div className="gallery-rows">
+                {[...ROW_TYPES, OTHER_TYPE].filter(({ id }) => itemsByType.has(id)).map(({ id, label }) => (
+                  <section className="gallery-row" key={id} aria-labelledby={`gallery-row-${id}`}>
+                    <h2 id={`gallery-row-${id}`}>{label}</h2>
+                    <div className="gallery-row__items" role="group" aria-label={`${label} items`} tabIndex={0}>
+                      {itemsByType.get(id).map((item) => galleryItem(item, true))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType].label} wardrobe items`}>
+                {itemsByType.get(activeType)?.map((item) => galleryItem(item))}
               </section>
             ))}
-          </div>
-        ) : (
-          <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType].label} wardrobe items`}>
-            {itemsByType.get(activeType)?.map((item) => galleryItem(item))}
-          </section>
-        ))}
-
+          </>
+        )}
       </main>
 
       {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
-      <WardrobeImportFlow onGarmentApproved={addImportedItem} onModeledApproved={attachImportedModeledImage} />
+      <WardrobeImportFlow onImported={addImportedItem} />
     </div>
   );
 }
