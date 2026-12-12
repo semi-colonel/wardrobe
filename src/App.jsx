@@ -16,7 +16,8 @@ const TYPES = [
 ];
 
 const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
-const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
+const ROW_TYPES = ["upperbody", "lowerbody", "shoes", "wholebody_up", "accessories_up"].map((id) => TYPE_MAP[id]);
+const OTHER_TYPE = { id: "other", label: "Other items" };
 
 
 function readEdits() {
@@ -153,7 +154,7 @@ function sampleImageColor(image, canvas, event) {
   return null;
 }
 
-function GalleryItem({ item, selected, onOpen }) {
+function GalleryItem({ item, selected, onOpen, inRow = false }) {
   const type = TYPE_MAP[item.part]?.singular || "wardrobe item";
 
   return (
@@ -168,7 +169,7 @@ function GalleryItem({ item, selected, onOpen }) {
       <OptimizedImage
         src={item.thumbnail || item.image}
         alt=""
-        sizes="(max-width: 520px) calc(50vw - 16px), (max-width: 860px) calc(33vw - 18px), 180px"
+        sizes={inRow ? "(max-width: 520px) 140px, 220px" : "(max-width: 520px) calc(50vw - 16px), (max-width: 860px) calc(33vw - 18px), 180px"}
         breakpoints={[120, 180, 240, 320, 480]}
       />
     </button>
@@ -575,16 +576,19 @@ export function App() {
 
   const selectedItem = items.find((item) => item.id === selectedId) || null;
 
-  const visibleItems = useMemo(() => {
-    const filtered = activeType === "all" ? items : items.filter((item) => item.part === activeType);
-    return [...filtered].sort((a, b) => {
-      if (activeType === "all") {
-        const typeDifference = (TYPE_ORDER[a.part] ?? 99) - (TYPE_ORDER[b.part] ?? 99);
-        if (typeDifference) return typeDifference;
-      }
-      return a.id.localeCompare(b.id);
-    });
-  }, [activeType, items]);
+  const itemsByType = useMemo(() => {
+    const groups = new Map();
+    for (const item of [...items].sort((a, b) => a.id.localeCompare(b.id))) {
+      const type = ROW_TYPES.find(({ id }) => id === item.part) || OTHER_TYPE;
+      if (!groups.has(type.id)) groups.set(type.id, []);
+      groups.get(type.id).push(item);
+    }
+    return groups;
+  }, [items]);
+
+  const galleryItem = (item, inRow = false) => (
+    <GalleryItem key={item.id} item={item} selected={selectedId === item.id} onOpen={setSelectedId} inRow={inRow} />
+  );
 
   const chooseType = (typeId) => {
     setActiveType(typeId);
@@ -647,18 +651,23 @@ export function App() {
         {!error && loading && <p className="status">Loading wardrobe</p>}
         {!error && !loading && !items.length && <p className="status empty">Drop, paste, or add a photo to import your first piece.</p>}
 
-        {!!items.length && (
-          <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
-            {visibleItems.map((item) => (
-              <GalleryItem
-                key={item.id}
-                item={item}
-                selected={selectedId === item.id}
-                onOpen={setSelectedId}
-              />
+        {!!items.length && (activeType === "all" ? (
+          <div className="gallery-rows">
+            {[...ROW_TYPES, OTHER_TYPE].filter(({ id }) => itemsByType.has(id)).map(({ id, label }) => (
+              <section className="gallery-row" key={id} aria-labelledby={`gallery-row-${id}`}>
+                <h2 id={`gallery-row-${id}`}>{label}</h2>
+                <div className="gallery-row__items" role="group" aria-label={`${label} items`} tabIndex={0}>
+                  {itemsByType.get(id).map((item) => galleryItem(item, true))}
+                </div>
+              </section>
             ))}
+          </div>
+        ) : (
+          <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType].label} wardrobe items`}>
+            {itemsByType.get(activeType)?.map((item) => galleryItem(item))}
           </section>
-        )}
+        ))}
+
       </main>
 
       {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}

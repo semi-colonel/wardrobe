@@ -127,6 +127,37 @@ button { font: inherit; }
   padding: 43px 52px 70px;
 }
 
+.gallery-rows {
+  display: grid;
+  gap: clamp(20px, 4vw, 48px);
+  padding: clamp(22px, 4vw, 48px) clamp(18px, 4.5vw, 56px) 84px;
+}
+
+.gallery-row { min-width: 0; }
+
+.gallery-row h2 {
+  margin: 0;
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 500;
+}
+
+.gallery-row__items {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(134px, 24vw, 220px);
+  gap: clamp(8px, 1.8vw, 22px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 5px;
+  padding: 5px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.gallery-row__items .gallery-item { scroll-snap-align: start; }
+.gallery-row__items:focus-visible { outline: 1px solid var(--ink); }
+
 .gallery-item {
   appearance: none;
   width: 100%;
