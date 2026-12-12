@@ -28,10 +28,10 @@ Open [localhost:5173](http://localhost:5173).
 
 ## Add and browse clothes
 
-- In **Wardrobe**, use **Add clothes** to upload a garment photo or import a product link. For a photo, enter the name and category. You can also drop or paste a photo.
+- In **Wardrobe**, use **Add clothes** to upload a garment photo or paste a product link, load its listing photos, and save the one you choose. For a photo, enter the name and category. You can also drop or paste a photo.
 - In **Fit Viewer**, shuffle a top, bottom, and pair of shoes from your saved items.
 - Photos and item details are stored in `data/`. Set `WARDROBE_DATA_DIR` to use another directory.
-- Photo uploads are resized locally. Link imports read product information and artwork from the retailer.
+- Photo uploads are resized locally. Link imports read product information and photos from the retailer. Westside product links and saved retailer HTML are supported.
 
 ## License
 

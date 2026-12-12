@@ -692,7 +692,11 @@ export function App() {
   };
 
   const addImportedItem = useCallback((newItem) => {
-    setItems((current) => current.some((item) => item.id === newItem.id) ? current : [...current, newItem]);
+    setItems((current) => {
+      if (!current.some((item) => item.id === newItem.id)) return [...current, newItem];
+      const { image, thumbnail, product, clothesOnly } = newItem;
+      return current.map((item) => item.id === newItem.id ? { ...item, image, thumbnail, product, clothesOnly } : item);
+    });
   }, []);
 
   function chooseView(nextView) {

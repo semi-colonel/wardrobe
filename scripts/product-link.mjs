@@ -95,7 +95,10 @@ function findProduct(value) {
     if (types.some((type) => /(?:^|\/)ProductGroup$/i.test(type))) {
       group ??= node;
       const variant = [node.hasVariant].flat().find((item) => item?.image);
-      if (variant) return { ...node, ...variant };
+      if (variant) return {
+        ...node, ...variant,
+        image: [node.image, ...[node.hasVariant].flat().map((entry) => entry?.image)].flat(),
+      };
     }
     for (const child of Object.values(node).reverse()) {
       if (child && typeof child === "object") stack.push(child);
@@ -108,6 +111,7 @@ function retailerProduct(url) {
   if (!url) return null;
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   const path = url.pathname;
+  if (host === "westside.com" && /\/products\/[a-z0-9-]+\/?$/i.test(path)) return "Westside";
   if (host === "uniqlo.com" && /\/products\/E\d{6}(?:-\d{3})?(?:\/|$)/i.test(path)) return "Uniqlo";
   if (host === "myntra.com" && /\/\d+\/buy\/?$/i.test(path)) return "Myntra";
   if (/^adidas\.(?:com|co\.in|co\.uk|de|fr|ca|com\.au|co\.jp|co\.nz|co\.za|es|it|nl|in)$/.test(host)
@@ -174,16 +178,17 @@ export function readProductPage(html, url) {
   const description = plainText(data.description || retailerData?.description || productDescription
     || meta("og:description") || meta("twitter:description") || meta("description"), 4000);
   const images = [data.image].flat().map((image) => typeof image === "string" ? image : image?.url || image?.contentUrl);
-  images.push(...(retailerData?.image || []), meta("og:image:secure_url"), meta("og:image"), meta("twitter:image"));
+  images.push(...(retailerData?.image || []), ...$('meta[property="og:image"], meta[property="og:image:secure_url"], meta[name="twitter:image"]')
+    .map((_index, element) => $(element).attr("content")).get());
   if (retailer) {
-    images.push(...$('[itemprop="image"], [data-auto-id="image-grid"] img, [data-testid="product-image"] img, .image-grid-image img')
-      .map((_index, element) => $(element).attr("content") || $(element).attr("src")).get());
+    images.push(...$('[itemprop="image"], [data-auto-id="image-grid"] img, [data-testid="product-image"] img, .image-grid-image img, .pdp-image img, media-gallery img, .product__media img, .product-gallery img')
+      .map((_index, element) => $(element).attr("content") || $(element).attr("data-src") || $(element).attr("src")).get());
   }
   const offer = [data.offers || retailerData?.offers].flat()[0] || {};
   return {
     name,
     description,
-    images: [...new Set(images.filter((image) => typeof image === "string" && image.trim()))].slice(0, 4),
+    images: [...new Set(images.filter((image) => typeof image === "string" && image.trim()))],
     brand: plainText(data.brand?.name || data.brand || retailerData?.brand?.name || meta("product:brand") || (retailer !== "Myntra" && retailer)),
     price: plainText(offer.price ?? offer.lowPrice ?? offer.priceSpecification?.price ?? meta("product:price:amount")),
     currency: plainText(offer.priceCurrency || offer.priceSpecification?.priceCurrency || meta("product:price:currency")),
@@ -193,41 +198,94 @@ export function readProductPage(html, url) {
   };
 }
 
-export async function normalizeArtwork(bytes) {
+export async function normalizeArtwork(bytes, maxSize = 1600) {
   const input = sharp(bytes, { limitInputPixels: 25_000_000 });
   const { format } = await input.metadata();
   if (!["jpeg", "png", "webp", "gif", "heif", "avif"].includes(format)) throw new Error("Unsupported image format");
-  return input.rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  return input.rotate().resize(maxSize, maxSize, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
 }
 
-export async function fetchProductLink(link, html) {
+function imageUrls(images, base) {
+  const urls = new Map();
+  for (const image of images) {
+    if (typeof image !== "string" || !image.trim() || image.length > 2048) continue;
+    try {
+      const url = publicUrl(image, base);
+      if (url.hostname === "cdn.shopify.com" || url.hostname === "westside.com" || url.hostname === "www.westside.com") {
+        for (const key of ["width", "height", "crop"]) url.searchParams.delete(key);
+      }
+      urls.set(url.href, url.href);
+    } catch {
+      // Embedded blobs and unsupported schemes cannot be fetched as product images.
+    }
+  }
+  return [...urls.values()].slice(0, 60);
+}
+
+function westsideProductUrl(url) {
+  const [productPath] = url.pathname.match(/\/products\/[a-z0-9-]+/i);
+  return new URL(productPath, url.origin);
+}
+
+async function westsideListing(source, signal) {
+  const endpoint = new URL(`${source.pathname}.js`, source);
+  const { bytes } = await download(endpoint, { limit: 1024 * 1024, accepts: "application/json", signal });
+  const item = JSON.parse(bytes.toString("utf8"));
+  const variant = item.variants?.find((entry) => entry.available) || item.variants?.[0];
+  return {
+    name: plainText(item.title, 120),
+    description: plainText(item.description, 4000),
+    images: [...(item.images || []), ...(item.media || []).filter((media) => media.media_type === "image")
+      .map((media) => media.preview_image?.src)],
+    brand: plainText(item.vendor || "Westside"),
+    price: typeof variant?.price === "number" ? (variant.price / 100).toFixed(2) : "",
+    currency: "INR",
+    availability: typeof item.available === "boolean" ? item.available ? "InStock" : "OutOfStock" : "",
+    category: plainText(item.type),
+    sku: plainText(variant?.sku),
+    sourceUrl: source.href,
+  };
+}
+
+export async function fetchProductListing(link, html) {
   if (typeof link !== "string" || link.length > 2048) throw productMissing();
   const candidate = link.trim();
   if (!candidate) throw productMissing();
   const url = publicUrl(/^[a-z][a-z\d+.-]*:/i.test(candidate) ? candidate : `https://${candidate}`);
   const signal = AbortSignal.timeout(18000);
   const suppliedPage = typeof html === "string" && Boolean(html);
-  if (suppliedPage && !retailerProduct(url)) throw productUnparsed();
+  const retailer = retailerProduct(url);
+  if (suppliedPage && !retailer) throw productUnparsed();
+  const listingUrl = retailer === "Westside" ? westsideProductUrl(url) : url;
+  if (retailer === "Westside" && !suppliedPage) {
+    try {
+      const { images, ...listing } = await westsideListing(listingUrl, AbortSignal.timeout(5000));
+      const photos = imageUrls(images, new URL(listing.sourceUrl));
+      if (listing.name && listing.description && photos.length) return { ...listing, photos };
+    } catch {
+      // Some Westside pages only expose a gallery in the storefront HTML.
+    }
+  }
   let page;
   try {
-    page = suppliedPage ? { bytes: Buffer.from(html), url } : await download(url, { limit: 3 * 1024 * 1024, accepts: "text/html,application/xhtml+xml", signal });
+    page = suppliedPage ? { bytes: Buffer.from(html), url } : await download(listingUrl, { limit: 3 * 1024 * 1024, accepts: "text/html,application/xhtml+xml", signal });
   } catch (error) {
     if (error.status === 404 || ["ENOTFOUND", "ENODATA", "ECONNREFUSED", "EAI_NONAME"].includes(error.code)) throw productMissing();
     throw productUnparsed();
   }
+  const { images, ...details } = readProductPage(page.bytes.toString("utf8"), page.url);
+  const photos = imageUrls(images, page.url);
+  if (!details.name || !details.description || !photos.length) throw productUnparsed();
+  return { ...details, sourceUrl: retailer === "Westside" ? listingUrl.href : page.url.href, photos };
+}
 
-  const { name, description, images, ...details } = readProductPage(page.bytes.toString("utf8"), page.url);
-  if (!name || !description) throw productUnparsed();
-  for (const image of images) {
-    if (signal.aborted) break;
-    try {
-      const imageUrl = publicUrl(image, page.url);
-      const { bytes } = await download(imageUrl, { limit: 10 * 1024 * 1024, accepts: "image/*", signal });
-      const artwork = await normalizeArtwork(bytes);
-      return { name, description, ...details, sourceUrl: page.url.href, artwork };
-    } catch {
-      // Try the next advertised image when a storefront blocks one variant.
-    }
+export async function fetchProductArtwork(image, size) {
+  try {
+    const { bytes } = await download(publicUrl(image), {
+      limit: 10 * 1024 * 1024, accepts: "image/*", signal: AbortSignal.timeout(10000),
+    });
+    return await normalizeArtwork(bytes, size);
+  } catch {
+    throw productUnparsed();
   }
-  throw productUnparsed();
 }

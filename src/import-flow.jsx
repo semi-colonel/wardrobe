@@ -34,25 +34,54 @@ function ProductLinkImport({ onImported }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [savedPage, setSavedPage] = useState(null);
-  const [showSavedPage, setShowSavedPage] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [unavailable, setUnavailable] = useState([]);
+  const [clothesOnly, setClothesOnly] = useState(false);
+  const savedPagePanel = useRef(null);
 
-  async function submit(event) {
+  function resetSelection() {
+    setPreview(null);
+    setPhoto(null);
+    setUnavailable([]);
+    setClothesOnly(false);
+  }
+
+  async function loadPhotos(event) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setMessage(null);
+    resetSelection();
     try {
       if (savedPage?.size > 6 * 1024 * 1024) throw new Error("Saved HTML must be under 6 MB.");
       const html = savedPage && await savedPage.text();
+      setPreview(await api("/api/import/product-link/preview", {
+        method: "POST",
+        body: JSON.stringify({ link, html }),
+      }));
+    } catch (error) {
+      setMessage({ text: error.message, error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePhoto() {
+    if (busy || photo === null || unavailable.includes(photo)) return;
+    setBusy(true);
+    setMessage(null);
+    try {
       const item = await api("/api/import/product-link", {
         method: "POST",
-        body: JSON.stringify({ link, part, html }),
+        body: JSON.stringify({ previewId: preview.id, photo, part, clothesOnly }),
       });
       onImported(item);
-      setMessage({ text: `${item.name} is in your wardrobe.` });
+      resetSelection();
       setLink("");
       setSavedPage(null);
-      setShowSavedPage(false);
+      savedPagePanel.current.open = false;
+      setMessage({ text: `${item.name} is in your wardrobe.` });
     } catch (error) {
       setMessage({ text: error.message, error: true });
     } finally {
@@ -61,31 +90,64 @@ function ProductLinkImport({ onImported }) {
   }
 
   return (
-    <form className="import-product-form" onSubmit={submit}>
+    <form className="import-product-form" onSubmit={loadPhotos}>
       <label htmlFor="product-link">Product link</label>
       <input id="product-link" type="text" inputMode="url" autoComplete="url" maxLength={2048}
-        required value={link} disabled={busy} onChange={(event) => { setLink(event.target.value); setSavedPage(null); }}
-        placeholder="https://store.example/product" />
+        required value={link} disabled={busy} onChange={(event) => {
+          setLink(event.target.value);
+          setSavedPage(null);
+          resetSelection();
+        }} placeholder="https://store.example/product" />
       <div className="import-product-form__actions">
-        <select aria-label="Wardrobe category" value={part} disabled={busy} onChange={(event) => setPart(event.target.value)}>
-          {PARTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
         <button className="import-button import-button--primary" disabled={busy || !link.trim()}>
-          {busy ? "Reading product…" : "Add product"}
+          {busy && !preview ? "Reading product…" : "Load listing photos"}
         </button>
       </div>
-      <details open={showSavedPage} onToggle={(event) => setShowSavedPage(event.currentTarget.open)}>
-        <summary>Use saved Uniqlo, Myntra, or Adidas page</summary>
-        <p>Open the product in your browser, save it as HTML, then choose the file here with the original product link above.</p>
+      <details ref={savedPagePanel}>
+        <summary>Use a saved retailer page</summary>
+        <p>For Uniqlo, Myntra, Adidas, or Westside, you can attach the saved HTML with the original product link.</p>
         <input type="file" accept=".html,.htm,text/html" aria-label="Saved product page"
-          key={link} disabled={busy} onChange={(event) => setSavedPage(event.target.files[0] || null)} />
+          key={link} disabled={busy} onChange={(event) => {
+            setSavedPage(event.target.files[0] || null);
+            resetSelection();
+          }} />
       </details>
+      {preview && (
+        <fieldset className="product-photo-picker" disabled={busy}>
+          <legend>Choose a photo for {preview.name}</legend>
+          <div className="product-photo-grid">
+            {preview.photos.map((src, index) => (
+              <label className="product-photo-choice" key={src}>
+                <input type="radio" name="listing-photo" aria-label={`Listing photo ${index + 1}`}
+                  disabled={unavailable.includes(index)} checked={photo === index}
+                  onChange={() => { setPhoto(index); setClothesOnly(false); }} />
+                {unavailable.includes(index) ? <span>Photo {index + 1} unavailable</span> :
+                  <img src={src} alt={`Listing photo ${index + 1}`} loading={index < 6 ? "eager" : "lazy"}
+                    onError={() => setUnavailable((current) => [...current, index])} />}
+              </label>
+            ))}
+          </div>
+          <label className="clothes-only-check">
+            <input type="checkbox" checked={clothesOnly} disabled={photo === null || unavailable.includes(photo)}
+              onChange={(event) => setClothesOnly(event.target.checked)} />
+            This photo shows only the item, with no person or model
+          </label>
+          <div className="import-product-form__actions">
+            <select aria-label="Wardrobe category" value={part} onChange={(event) => setPart(event.target.value)}>
+              {PARTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <button type="button" className="import-button import-button--primary"
+              disabled={photo === null || unavailable.includes(photo)} onClick={savePhoto}>
+              {busy ? "Saving photo…" : "Save chosen photo"}
+            </button>
+          </div>
+        </fieldset>
+      )}
       {message && <p className={message.error ? "import-status is-error" : "import-status"}
         role={message.error ? "alert" : "status"}>{message.text}</p>}
     </form>
   );
 }
-
 
 export function WardrobeImportFlow({ onImported }) {
   const dialog = useRef(null);
