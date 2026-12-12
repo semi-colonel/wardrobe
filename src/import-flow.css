@@ -318,3 +318,25 @@
   .import-status.is-processing::before,
   .import-spinner { animation: none !important; }
 }
+
+.import-product-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.import-product-form > label { font-weight: 600; }
+.import-product-form input,
+.import-product-form select {
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--import-line, #d8d2c8);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.import-product-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

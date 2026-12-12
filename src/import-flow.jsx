@@ -133,6 +133,56 @@ function CleanupEditor({ job, tolerance, setTolerance, busy, onPreview, onAccept
   );
 }
 
+function ProductLinkImport({ onImported }) {
+  const [link, setLink] = useState("");
+  const [part, setPart] = useState("upperbody");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const item = await api("/api/import/product-link", {
+        method: "POST",
+        body: JSON.stringify({ link, part }),
+      });
+      onImported(item);
+      setMessage({ text: `${item.name} is in your wardrobe.` });
+      setLink("");
+    } catch (error) {
+      setMessage({ text: error.message, error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="import-product-form" onSubmit={submit}>
+      <label htmlFor="product-link">Product link</label>
+      <input id="product-link" type="text" inputMode="url" autoComplete="url" maxLength={2048}
+        required value={link} disabled={busy} onChange={(event) => setLink(event.target.value)}
+        placeholder="https://store.example/product" />
+      <div className="import-product-form__actions">
+        <select aria-label="Wardrobe category" value={part} disabled={busy} onChange={(event) => setPart(event.target.value)}>
+          <option value="upperbody">Tops</option>
+          <option value="wholebody_up">Jackets</option>
+          <option value="lowerbody">Bottoms</option>
+          <option value="accessories_up">Accessories</option>
+          <option value="shoes">Shoes</option>
+        </select>
+        <button className="import-button import-button--primary" disabled={busy || !link.trim()}>
+          {busy ? "Reading product…" : "Add product"}
+        </button>
+      </div>
+      {message && <p className={message.error ? "import-status is-error" : "import-status"}
+        role={message.error ? "alert" : "status"}>{message.text}</p>}
+    </form>
+  );
+}
+
 export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
   const inputRef = useRef(null);
   const [jobs, setJobs] = useState([]);
@@ -272,12 +322,13 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
       <input ref={inputRef} type="file" accept="image/*" multiple hidden disabled={!setup?.ready} onChange={(event) => { submitFiles(event.target.files); event.target.value = ""; }} />
       <div className="import-drop-overlay" data-active={dragging && !setupRequired} aria-hidden={!dragging || setupRequired}><div className="import-drop-target is-over"><UploadSimple size={34} weight="light" /><h2>Drop clothing images</h2><p>A single garment or a photo of a full outfit works. Your wardrobe stays exactly where you left it.</p></div></div>
       <aside className={`import-tray${hasImportActivity ? " is-expanded" : ""}`} aria-label="Wardrobe imports">
-        <button className="import-tray__button" type="button" onClick={() => setupRequired || hasImportActivity ? setOpen(true) : inputRef.current?.click()} aria-label={setupRequired ? "Open setup instructions" : hasImportActivity ? "Open import progress" : "Add clothes"}>{activeStatus?.tone === "processing" ? <SpinnerGap size={19} className="import-spinner" /> : activeStatus?.tone === "error" ? <WarningCircle size={19} /> : readyCount ? <span>{readyCount}</span> : notice ? <X size={18} /> : <Plus size={19} />}</button>
+        <button className="import-tray__button" type="button" onClick={() => setOpen(true)} aria-label={setupRequired ? "Open setup instructions" : hasImportActivity ? "Open import progress" : "Add clothes"}>{activeStatus?.tone === "processing" ? <SpinnerGap size={19} className="import-spinner" /> : activeStatus?.tone === "error" ? <WarningCircle size={19} /> : readyCount ? <span>{readyCount}</span> : notice ? <X size={18} /> : <Plus size={19} />}</button>
         <div className="import-tray__actions">{active && <img className="import-tray__preview" src={active.stages?.garment?.assetUrl || active.stages?.garment?.failedAssetUrl || active.stages?.crop?.assetUrl || active.originalAssetUrl} alt="" />}<span className="import-tray__label">{activeStatus?.text || "Add clothes"}</span>{!setupRequired && <button className="import-icon-button" type="button" onClick={() => inputRef.current?.click()} aria-label="Choose images"><UploadSimple size={17} /></button>}</div>
       </aside>
       <div className="import-popover-backdrop" data-open={open} onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
         <section className="import-popover" role="dialog" aria-modal="true" aria-labelledby="import-title">
           <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
+          <ProductLinkImport onImported={onGarmentApproved} />
           {!jobs.length ? setupRequired ? <div className="import-drop-target import-setup-warning"><WarningCircle size={30} /><h2>Setup required</h2><p>Add your OpenAI API key to <code>.env</code> and a PNG reference photo of yourself at <code>{setup.modelReference || "data/model-reference.png"}</code>, then restart the app.</p></div> : <div className="import-drop-target"><UploadSimple size={28} /><h2>{notice ? "Try another image" : "Choose or paste an image"}</h2><p>{notice?.detail || "We’ll isolate each clothing item, suggest its details, and hold everything for your approval."}</p><button className="import-button import-button--primary" disabled={!setup?.ready} onClick={() => { setNotice(null); inputRef.current?.click(); }}>Choose images</button></div> : (
             <>
               <div className={`import-progress${activeStatus?.tone !== "processing" ? " is-reviewing" : progress < 100 ? " is-indeterminate" : ""}`}><div className="import-progress__meta"><span>{activeStatus?.text}</span><span>{jobs.length} {jobs.length === 1 ? "item" : "items"}</span></div>{activeStatus?.tone === "processing" && <div className="import-progress__track"><div className="import-progress__bar" style={{ "--import-progress": `${progress}%` }} /></div>}</div>

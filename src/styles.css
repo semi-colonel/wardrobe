@@ -912,3 +912,13 @@ button { font: inherit; }
     box-shadow: inset 3px 0 0 var(--accent), -18px 0 50px rgba(25, 24, 22, .08);
   }
 }
+
+.viewer-product {
+  margin-block: 18px;
+  overflow-wrap: anywhere;
+}
+.viewer-product dl { margin-block: 12px; }
+.viewer-product dl > div { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.viewer-product dt { font-weight: 600; }
+.viewer-product dd { margin: 0; }
+.viewer-product a { color: inherit; text-underline-offset: 3px; }

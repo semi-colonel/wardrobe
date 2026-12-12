@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { fetchProductLink, productUnparsed } from "./product-link.mjs";
 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
@@ -346,6 +347,14 @@ export function wardrobeImportApi(options = {}) {
   let importedFile;
   let libraryAssetDir;
   const running = new Map();
+  let libraryWrites = Promise.resolve();
+  let activeProductImports = 0;
+
+  function writeLibrary(operation) {
+    const result = libraryWrites.then(operation);
+    libraryWrites = result.catch(() => {});
+    return result;
+  }
   const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
   const apiBaseUrl = () => setting("OPENAI_API_BASE_URL", "https://api.openai.com/v1").replace(/\/$/, "");
 
@@ -383,7 +392,11 @@ export function wardrobeImportApi(options = {}) {
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
   }
 
-  async function persistImported(job, includeModeled = false) {
+  function persistImported(job, includeModeled = false) {
+    return writeLibrary(() => saveImportedJob(job, includeModeled));
+  }
+
+  async function saveImportedJob(job, includeModeled) {
     const id = `import-${job.id}`;
     await mkdir(libraryAssetDir, { recursive: true });
     const garmentName = `${id}-garment.png`;
@@ -419,6 +432,38 @@ export function wardrobeImportApi(options = {}) {
     const next = [...records.filter((item) => item.id !== id), record];
     await atomicJson(importedFile, next);
     return record;
+  }
+
+  async function importProduct(link, part) {
+    if (!PARTS.has(part)) throw productUnparsed();
+    if (activeProductImports >= 2) {
+      throw Object.assign(new Error("Product importer is busy. Try again shortly."), { status: 429 });
+    }
+    activeProductImports++;
+    try {
+      const { name, description, sourceUrl, artwork, ...productDetails } = await fetchProductLink(link);
+      return await writeLibrary(async () => {
+        const records = await loadImported();
+        const existing = records.find((record) => record.product?.sourceUrl === sourceUrl);
+        if (existing) return existing;
+        const id = `import-${randomUUID()}`;
+        const assetName = `${id}-garment.png`;
+        const file = path.join(libraryAssetDir, assetName);
+        const image = `${LIBRARY_ASSET_ROOT}/${assetName}`;
+        const product = { description, sourceUrl, ...productDetails };
+        const record = { id, name, part, image, thumbnail: image, tags: [], product };
+        await writeFile(file, artwork, { flag: "wx" });
+        try {
+          await atomicJson(importedFile, [...records, record]);
+        } catch (error) {
+          await rm(file, { force: true });
+          throw error;
+        }
+        return record;
+      });
+    } finally {
+      activeProductImports--;
+    }
   }
 
   async function generate(job, stageName) {
@@ -497,18 +542,27 @@ export function wardrobeImportApi(options = {}) {
       if (url.pathname === "/api/import/config" && req.method === "GET") {
         return json(res, 200, await setupStatus());
       }
+      if (url.pathname === "/api/import/product-link" && req.method === "POST") {
+        if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
+          return json(res, 415, { error: "Expected a JSON request body" });
+        }
+        const { link, part } = await body(req, 4096);
+        return json(res, 200, await importProduct(link, part));
+      }
       const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
       if (wardrobeDeleteMatch && req.method === "DELETE") {
         const id = wardrobeDeleteMatch[1];
-        const records = await loadImported();
-        const next = records.filter((record) => record.id !== id);
-        if (next.length === records.length) return json(res, 404, { error: "Imported wardrobe item not found" });
-        await atomicJson(importedFile, next);
-        await Promise.all([
-          rm(path.join(libraryAssetDir, `${id}-garment.png`), { force: true }),
-          rm(path.join(libraryAssetDir, `${id}-modeled.png`), { force: true }),
-        ]);
-        return json(res, 200, { deleted: true, id });
+        return await writeLibrary(async () => {
+          const records = await loadImported();
+          const next = records.filter((record) => record.id !== id);
+          if (next.length === records.length) return json(res, 404, { error: "Imported wardrobe item not found" });
+          await atomicJson(importedFile, next);
+          await Promise.all([
+            rm(path.join(libraryAssetDir, `${id}-garment.png`), { force: true }),
+            rm(path.join(libraryAssetDir, `${id}-modeled.png`), { force: true }),
+          ]);
+          return json(res, 200, { deleted: true, id });
+        });
       }
       const libraryAssetMatch = url.pathname.match(/^\/api\/import\/library\/([\w.-]+)$/i);
       if (libraryAssetMatch && req.method === "GET") {

@@ -513,6 +513,24 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
           sampleStatus={sampleStatus}
         />
 
+        {item.product && (
+          <section className="viewer-product" aria-label="Product details">
+            <p>{item.product.description}</p>
+            <dl>
+              {[
+                ["Brand", item.product.brand],
+                ["Price", [item.product.price, item.product.currency].filter(Boolean).join(" ")],
+                ["Availability", item.product.availability?.replace(/([a-z])([A-Z])/g, "$1 $2")],
+                ["Store category", item.product.category],
+                ["SKU", item.product.sku],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+              ))}
+            </dl>
+            <a href={item.product.sourceUrl} target="_blank" rel="noreferrer">View source product</a>
+          </section>
+        )}
+
         {closeBlocked && <p className="unsaved-notice" role="status">Save or cancel changes before closing.</p>}
 
         <div className="viewer-actions">
